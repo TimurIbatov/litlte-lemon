@@ -13,7 +13,7 @@ import {
   type PDFFont,
   type PDFPage,
 } from "pdf-lib";
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-dist";
+import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -105,6 +105,7 @@ type Token = {
   x1: number;
   baseline: number;
   size: number;
+  bold: boolean;
 };
 
 type Placement = {
@@ -112,13 +113,37 @@ type Placement = {
   x: number;
   baseline: number;
   size: number;
+  drawSize: number;
   width: number;
   room: number;
   value: string;
   prefix: string;
   fitWidth: number;
   cover: boolean;
+  bold: boolean;
 };
+
+const BODY_SIZE = 14;
+const TABLE_SIZE = 12;
+const TABLE_FIELDS = new Set<FieldKey>([
+  "fatherSurname",
+  "fatherGiven",
+  "fatherPassport",
+  "fatherDob",
+  "motherSurname",
+  "motherGiven",
+  "motherPassport",
+  "motherDob",
+  "spouseFio",
+  "spousePassport",
+  "spouseDob",
+  "child1Fio",
+  "child1Passport",
+  "child1Dob",
+  "child2Fio",
+  "child2Passport",
+  "child2Dob",
+]);
 
 export class FillError extends Error {}
 
@@ -197,14 +222,34 @@ function roomWidth(tokens: Token[], box: { page: number; x0: number; x1: number;
   return Math.max(box.x1 - box.x0, limit - box.x0);
 }
 
+function rowsOnPage(groups: Token[][], rowIndex: number | undefined): Token[][] {
+  if (rowIndex === undefined) return groups;
+  const pages = new Map<number, Token[][]>();
+  groups.forEach((group) => {
+    const page = group[0].page;
+    const list = pages.get(page) ?? [];
+    list.push(group);
+    pages.set(page, list);
+  });
+  const chosen: Token[][] = [];
+  pages.forEach((list) => {
+    list.sort((a, b) => b[0].baseline - a[0].baseline);
+    if (list[rowIndex]) chosen.push(list[rowIndex]);
+  });
+  return chosen;
+}
+
 function placementsForNeedle(
   tokens: Token[],
   needle: string,
   value: string,
   title: string,
   fitToSpan: boolean,
+  drawSize: number,
+  rowIndex?: number,
 ): Placement[] {
-  const groups = findSequences(tokens, needle);
+  const found = findSequences(tokens, needle);
+  const groups = rowsOnPage(found, rowIndex);
   if (!groups.length) {
     throw new FillError(`В документе не найдена строка «${needle}» (${title}).`);
   }
@@ -217,12 +262,14 @@ function placementsForNeedle(
       x: box.x0,
       baseline: box.baseline,
       size: box.size,
+      drawSize,
       width,
       room: Math.min(width, room),
       value,
       prefix: prefixOf(sequence, needle),
       fitWidth: fitToSpan ? width : 0,
       cover: true,
+      bold: sequence.every((token) => token.bold),
     };
   });
 }
@@ -232,8 +279,14 @@ function isPassportToken(token: Token): boolean {
   return PASSPORT.test(bare);
 }
 
-function blankPassportPlacements(tokens: Token[], surname: string, value: string, title: string): Placement[] {
-  const rows = findSequences(tokens, surname);
+function blankPassportPlacements(
+  tokens: Token[],
+  surname: string,
+  value: string,
+  title: string,
+  rowIndex?: number,
+): Placement[] {
+  const rows = rowsOnPage(findSequences(tokens, surname), rowIndex);
   if (!rows.length) {
     throw new FillError(`В документе не найдена строка «${surname}» (${title}).`);
   }
@@ -259,37 +312,49 @@ function blankPassportPlacements(tokens: Token[], surname: string, value: string
       x: x0,
       baseline: box.baseline,
       size: box.size,
+      drawSize: TABLE_SIZE,
       width: x1 - x0,
       room: x1 - x0,
       value,
       prefix: "",
       fitWidth: 0,
       cover: false,
+      bold: true,
     };
   });
 }
 
+function samePrintedSurname(dummies: SearchMap): boolean {
+  const [first] = splitFio(dummies.child1Fio, FIELD_TITLES.child1Fio);
+  const [second] = splitFio(dummies.child2Fio, FIELD_TITLES.child2Fio);
+  return normToken(first) === normToken(second);
+}
+
 function collectPlacements(tokens: Token[], values: SearchMap, dummies: SearchMap): Placement[] {
   const placements: Placement[] = [];
+  const sharedChildSurname = samePrintedSurname(dummies);
   for (const key of FIELD_KEYS) {
     const title = FIELD_TITLES[key];
     const value = values[key];
     const needle = dummies[key];
+    const drawSize = TABLE_FIELDS.has(key) ? TABLE_SIZE : BODY_SIZE;
+    const childRow = sharedChildSurname && key.startsWith("child1") ? 0 : sharedChildSurname && key.startsWith("child2") ? 1 : undefined;
     if (NO_PRINTED_DATE.has(key) && !needle) continue;
     const blankOf = BLANK_PASSPORT[key];
     if (blankOf && !needle) {
       const [surname] = splitFio(dummies[blankOf], FIELD_TITLES[blankOf]);
-      placements.push(...blankPassportPlacements(tokens, surname, value, title));
+      placements.push(...blankPassportPlacements(tokens, surname, value, title, childRow));
       continue;
     }
     if (PAIR_FIO.has(key)) {
       const [surnameNeedle, givenNeedle] = splitFio(needle, title);
       const [surnameValue, givenValue] = pairValues(value, title);
-      placements.push(...placementsForNeedle(tokens, surnameNeedle, surnameValue, title, false));
-      placements.push(...placementsForNeedle(tokens, givenNeedle, givenValue, title, false));
+      const surnameRow = key === "child1Fio" || key === "child2Fio" ? childRow : undefined;
+      placements.push(...placementsForNeedle(tokens, surnameNeedle, surnameValue, title, false, drawSize, surnameRow));
+      placements.push(...placementsForNeedle(tokens, givenNeedle, givenValue, title, false, drawSize));
       continue;
     }
-    placements.push(...placementsForNeedle(tokens, needle, value, title, key === "workerFio"));
+    placements.push(...placementsForNeedle(tokens, needle, value, title, key === "workerFio", drawSize));
   }
   return placements;
 }
@@ -321,15 +386,9 @@ function paintInside(
     page.drawText(text, { x, y: baseline, size, font, color: rgb(0, 0, 0) });
     return;
   }
-  const fitted = Math.max(8, size * (maxWidth / natural));
-  const fittedWidth = font.widthOfTextAtSize(text, fitted);
-  if (fittedWidth <= maxWidth + 0.4) {
-    page.drawText(text, { x, y: baseline, size: fitted, font, color: rgb(0, 0, 0) });
-    return;
-  }
-  const hscale = maxWidth / fittedWidth;
+  const hscale = maxWidth / natural;
   page.pushOperators(pushGraphicsState(), concatTransformationMatrix(hscale, 0, 0, 1, x * (1 - hscale), 0));
-  page.drawText(text, { x, y: baseline, size: fitted, font, color: rgb(0, 0, 0) });
+  page.drawText(text, { x, y: baseline, size, font, color: rgb(0, 0, 0) });
   page.pushOperators(popGraphicsState());
 }
 
@@ -380,7 +439,9 @@ async function readTokens(doc: PDFDocumentProxy): Promise<Token[]> {
   for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
     const page = await doc.getPage(pageNumber);
     const glyphs = glyphGroups(await page.getOperatorList()).flat();
-    tokens.push(...tokensFromGlyphs(glyphs, pageNumber - 1));
+    const pageTokens = tokensFromGlyphs(glyphs, pageNumber - 1);
+    await markFaces(page, pageTokens);
+    tokens.push(...pageTokens);
   }
   tokens.sort((a, b) => a.page - b.page || b.baseline - a.baseline || a.x0 - b.x0);
   return tokens;
@@ -403,20 +464,40 @@ function valuesFrom(input: SearchMap): SearchMap {
   return values;
 }
 
-let fontBytesPromise: Promise<ArrayBuffer> | null = null;
+const fontBytes = new Map<string, Promise<ArrayBuffer>>();
 
-function loadFontBytes(): Promise<ArrayBuffer> {
-  if (!fontBytesPromise) {
-    const url = `${import.meta.env.BASE_URL}fonts/LiberationSerif-Bold.ttf`;
-    fontBytesPromise = fetch(url).then((response) => {
+function loadFontBytes(file: string): Promise<ArrayBuffer> {
+  let pending = fontBytes.get(file);
+  if (!pending) {
+    const url = `${import.meta.env.BASE_URL}fonts/${file}`;
+    pending = fetch(url).then((response) => {
       if (!response.ok) {
-        fontBytesPromise = null;
-        throw new FillError("Не найден шрифт Liberation Serif Bold.");
+        fontBytes.delete(file);
+        throw new FillError(`Не найден шрифт ${file}.`);
       }
       return response.arrayBuffer();
     });
+    fontBytes.set(file, pending);
   }
-  return fontBytesPromise;
+  return pending;
+}
+
+async function markFaces(page: PDFPageProxy, tokens: Token[]): Promise<void> {
+  const content = await page.getTextContent();
+  content.items.forEach((item) => {
+    if (!("str" in item) || !item.str.trim()) return;
+    const name = String(item.fontName ?? "");
+    const bold = /bold/i.test(name);
+    const named = /times/i.test(name);
+    if (!named) return;
+    const x = item.transform[4];
+    const y = item.transform[5];
+    tokens.forEach((token) => {
+      if (Math.abs(token.baseline - y) > 1.5) return;
+      if (token.x0 < x - 1 || token.x1 > x + item.width + 2) return;
+      token.bold = bold;
+    });
+  });
 }
 
 const SHOW_TEXT = 44;
@@ -613,6 +694,7 @@ function tokensFromGlyphs(glyphs: DrawnGlyph[], page: number): Token[] {
         x1,
         baseline: word[0].y,
         size: word[0].size,
+        bold: true,
       });
     }
     word = [];
@@ -738,7 +820,6 @@ export async function fillAffidavit(
     throw new FillError("PDF пуст: в файле нет страниц.");
   }
   pdf.registerFontkit(fontkit);
-  const font = await pdf.embedFont(await loadFontBytes(), { subset: true });
   const source = await getDocument({ data: pdfBytes.slice(), verbosity: 0 }).promise;
   let tokens: Token[];
   let placements: Placement[];
@@ -749,16 +830,27 @@ export async function fillAffidavit(
   } finally {
     await source.cleanup();
   }
+  const boldFont = await pdf.embedFont(await loadFontBytes("TIMESBD.TTF"), {
+    subset: false,
+    customName: "TimesNewRomanPS-BoldMT",
+  });
+  const regularFont = placements.some((placement) => !placement.bold)
+    ? await pdf.embedFont(await loadFontBytes("TIMES.TTF"), {
+        subset: false,
+        customName: "TimesNewRomanPSMT",
+      })
+    : boldFont;
   for (const placement of placements) {
     const page = pdf.getPage(placement.page);
+    const font = placement.bold ? boldFont : regularFont;
     const written = placement.prefix && !placement.value.startsWith(placement.prefix)
       ? `${placement.prefix}${placement.value}`
       : placement.value;
     if (placement.cover) cover(page, placement, placement.size);
     if (placement.fitWidth > 1) {
-      paint(page, written, placement.x, placement.baseline, placement.size, font, placement.fitWidth);
+      paint(page, written, placement.x, placement.baseline, placement.drawSize, font, placement.fitWidth);
     } else {
-      paintInside(page, written, placement.x, placement.baseline, placement.size, font, Math.max(placement.room, 4));
+      paintInside(page, written, placement.x, placement.baseline, placement.drawSize, font, Math.max(placement.room, 4));
     }
   }
   return pdf.save();

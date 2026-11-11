@@ -3,8 +3,8 @@ import type { FormEvent, ReactNode } from "react";
 import { FillError, fillAffidavit } from "./fillPdf";
 import type { FieldKey as FillFieldKey } from "./fillPdf";
 
-const BUNDLED_PDF_URL = `${import.meta.env.BASE_URL}affidavit-artikov-zhasurbek.pdf`;
-const BUNDLED_PDF_NAME = "affidavit-artikov-zhasurbek.pdf";
+const BUNDLED_PDF_URL = `${import.meta.env.BASE_URL}affidavit-toshboltaev-abbos.pdf`;
+const BUNDLED_PDF_NAME = "affidavit-toshboltaev-abbos.pdf";
 
 type FieldKey =
   | "workerFio"
@@ -30,26 +30,26 @@ type FieldKey =
 type SearchMap = Record<FieldKey, string>;
 
 const DEFAULT_DUMMIES: SearchMap = {
-  workerFio: "ARTIKOV JASURBEK",
-  workerPassport: "FA2807567",
+  workerFio: "TOSHBOLTAEV ABBOS",
+  workerPassport: "FA1704452",
   workerDob: "",
-  fatherSurname: "ORTIQOV",
-  fatherGiven: "ALIJON",
-  fatherPassport: "AE3211900",
-  fatherDob: "12.02.1952",
-  motherSurname: "ARTIKOVA",
-  motherGiven: "RAXNAMO",
-  motherPassport: "AE3220287",
-  motherDob: "11.12.1956",
-  spouseFio: "ARTIQOVA MARHABO",
-  spousePassport: "AD4559629",
-  spouseDob: "15.12.1994",
-  child1Fio: "ALIJONOV ABDUSALOM",
+  fatherSurname: "ABDULLAYEV",
+  fatherGiven: "XOLBOY",
+  fatherPassport: "AE6734337",
+  fatherDob: "29.03.1960",
+  motherSurname: "ABDULLAYEVA",
+  motherGiven: "ZULFIYA",
+  motherPassport: "AB3420448",
+  motherDob: "24.01.1961",
+  spouseFio: "JO'RAQULOVA MAXSUDA",
+  spousePassport: "AD3985255",
+  spouseDob: "15.10.1994",
+  child1Fio: "XOLBOYEVA DILNOZA",
   child1Passport: "",
-  child1Dob: "23.05.2014",
-  child2Fio: "ALIJONOVA XUMORAXON",
+  child1Dob: "27.01.2017",
+  child2Fio: "XOLBOYEVA MOHINUR",
   child2Passport: "",
-  child2Dob: "22.01.2018",
+  child2Dob: "04.10.2018",
 };
 
 const DATA_FIELDS: {

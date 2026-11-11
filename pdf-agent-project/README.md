@@ -4,7 +4,7 @@ Fills a worker affidavit in the browser. Nothing is uploaded and there is no ser
 
 The page opens with the bundled affidavit already selected. Data fields start empty. A hyphen in a parent, spouse, or child name, passport, or birth date is written into that cell. For a spouse or child name, one hyphen fills both the surname and the given name. The worker’s name is fitted to the width of the old name. The download is named after the worker: `TESTOV TEST` becomes `TESTOV_TEST.pdf`.
 
-Printed birth dates are the father’s `12.02.1952`, the mother’s `11.12.1956`, the spouse’s `15.12.1994`, the first child’s `23.05.2014`, and the second child’s `22.01.2018`. This affidavit has no worker birth date. Replacement text is Liberation Serif Bold.
+Printed birth dates are the father’s `29.03.1960`, the mother’s `24.01.1961`, the spouse’s `15.10.1994`, the first child’s `27.01.2017`, and the second child’s `04.10.2018`. This affidavit has no worker birth date. Replacement text is Times New Roman Bold from `frontend/public/fonts/TIMESBD.TTF`, 14 pt in the body and 12 pt in the family table. A regular Times New Roman glyph uses `TIMES.TTF`.
 
 ## Host
 
