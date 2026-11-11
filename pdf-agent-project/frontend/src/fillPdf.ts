@@ -123,28 +123,6 @@ type Placement = {
   bold: boolean;
 };
 
-const BODY_SIZE = 14;
-const TABLE_SIZE = 12;
-const TABLE_FIELDS = new Set<FieldKey>([
-  "fatherSurname",
-  "fatherGiven",
-  "fatherPassport",
-  "fatherDob",
-  "motherSurname",
-  "motherGiven",
-  "motherPassport",
-  "motherDob",
-  "spouseFio",
-  "spousePassport",
-  "spouseDob",
-  "child1Fio",
-  "child1Passport",
-  "child1Dob",
-  "child2Fio",
-  "child2Passport",
-  "child2Dob",
-]);
-
 export class FillError extends Error {}
 
 function isDash(text: string): boolean {
@@ -239,13 +217,32 @@ function rowsOnPage(groups: Token[][], rowIndex: number | undefined): Token[][] 
   return chosen;
 }
 
+function lineSize(
+  tokens: Token[],
+  sequence: Token[],
+  box: { page: number; x0: number; x1: number; baseline: number; size: number },
+): number {
+  const members = new Set(sequence);
+  const neighborSizes = tokens
+    .filter((token) => {
+      if (members.has(token) || token.page !== box.page) return false;
+      if (Math.abs(token.baseline - box.baseline) > 1.2) return false;
+      if (token.x1 > box.x0 - 0.4 && token.x0 < box.x1 + 0.4) return false;
+      return token.norm.length >= 2 && token.size > 0;
+    })
+    .map((token) => token.size)
+    .sort((a, b) => a - b);
+  if (!neighborSizes.length) return box.size;
+  const median = neighborSizes[Math.floor((neighborSizes.length - 1) / 2)];
+  return box.size <= median + 0.25 ? box.size : median;
+}
+
 function placementsForNeedle(
   tokens: Token[],
   needle: string,
   value: string,
   title: string,
   fitToSpan: boolean,
-  drawSize: number,
   rowIndex?: number,
 ): Placement[] {
   const found = findSequences(tokens, needle);
@@ -262,7 +259,7 @@ function placementsForNeedle(
       x: box.x0,
       baseline: box.baseline,
       size: box.size,
-      drawSize,
+      drawSize: lineSize(tokens, sequence, { page: sequence[0].page, ...box }),
       width,
       room: Math.min(width, room),
       value,
@@ -312,7 +309,7 @@ function blankPassportPlacements(
       x: x0,
       baseline: box.baseline,
       size: box.size,
-      drawSize: TABLE_SIZE,
+      drawSize: lineSize(tokens, sequence, { page: sequence[0].page, ...box }),
       width: x1 - x0,
       room: x1 - x0,
       value,
@@ -337,7 +334,6 @@ function collectPlacements(tokens: Token[], values: SearchMap, dummies: SearchMa
     const title = FIELD_TITLES[key];
     const value = values[key];
     const needle = dummies[key];
-    const drawSize = TABLE_FIELDS.has(key) ? TABLE_SIZE : BODY_SIZE;
     const childRow = sharedChildSurname && key.startsWith("child1") ? 0 : sharedChildSurname && key.startsWith("child2") ? 1 : undefined;
     if (NO_PRINTED_DATE.has(key) && !needle) continue;
     const blankOf = BLANK_PASSPORT[key];
@@ -350,11 +346,11 @@ function collectPlacements(tokens: Token[], values: SearchMap, dummies: SearchMa
       const [surnameNeedle, givenNeedle] = splitFio(needle, title);
       const [surnameValue, givenValue] = pairValues(value, title);
       const surnameRow = key === "child1Fio" || key === "child2Fio" ? childRow : undefined;
-      placements.push(...placementsForNeedle(tokens, surnameNeedle, surnameValue, title, false, drawSize, surnameRow));
-      placements.push(...placementsForNeedle(tokens, givenNeedle, givenValue, title, false, drawSize));
+      placements.push(...placementsForNeedle(tokens, surnameNeedle, surnameValue, title, false, surnameRow));
+      placements.push(...placementsForNeedle(tokens, givenNeedle, givenValue, title, false));
       continue;
     }
-    placements.push(...placementsForNeedle(tokens, needle, value, title, key === "workerFio", drawSize));
+    placements.push(...placementsForNeedle(tokens, needle, value, title, key === "workerFio"));
   }
   return placements;
 }
